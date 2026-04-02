@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Maze JSON Generator</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            margin: 20px;
+            background: #f0f2f5;
+            color: #333;
+        }
+
+        .controls {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            align-items: flex-end;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+        }
+
+        label {
+            font-size: 0.85rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #666;
+        }
+
+        input {
+            padding: 8px;
+            width: 80px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            padding: 10px 20px;
+            cursor: pointer;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        #generateBtn {
+            background: #007bff;
+            color: white;
+        }
+
+        #generateBtn:hover {
+            background: #0056b3;
+        }
+
+        #downloadBtn {
+            background: #28a745;
+            color: white;
+        }
+
+        #downloadBtn:hover {
+            background: #218838;
+        }
+
+        #downloadBtn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .preview-container {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            overflow: auto;
+        }
+
+        footer {
+            margin-top: 20px;
+            padding: 12px 4px 0;
+            text-align: center;
+            color: #666;
+            font-size: 0.9rem;
+        }
+
+        footer a {
+            color: #007bff;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        footer a:hover {
+            text-decoration: underline;
+        }
+
+        #preview {
+            display: grid;
+            background: #eee;
+            width: fit-content;
+            border: 2px solid #333;
+        }
+
+        .cell {
+            min-width: 5px;
+            min-height: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .wall {
+            background: #343a40;
+        }
+
+        .path {
+            background: #fff;
+        }
+
+        .tile {
+            background: #fff;
+            border: 1px solid #eee;
+            box-sizing: border-box;
+        }
+
+        .blue {
+            background: #007bff !important;
+        }
+
+        /* スタートアイコン (緑の三角形) */
+        .start-tile {
+            background: #fff !important;
+            position: relative;
+        }
+
+        .start-triangle {
+            width: 0;
+            height: 0;
+            border-top: 8px solid transparent;
+            border-bottom: 8px solid transparent;
+            border-left: 12px solid #28a745;
+            margin-left: 4px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Random Maze Generator</h1>
+
+    <div class="controls">
+        <div class="field">
+            <label>Length :</label>
+            <input type="number" id="length" value="8" min="2">
+        </div>
+        <div class="field">
+            <label>Width :</label>
+            <input type="number" id="width" value="8" min="2">
+        </div>
+        <div class="field">
+            <label>Blue Tiles Count:</label>
+            <input type="number" id="blueCount" value="5" min="0">
+        </div>
+        <div class="field">
+            <label>Wall break ratio (0~1):</label>
+            <input type="number" id="extraProb" value="0.3" step="0.1" min="0" max="1">
+        </div>
+        <div class="button-group">
+            <button id="generateBtn">Generate Maze (Preview)</button>
+            <button id="downloadBtn" disabled>Download JSON</button>
+        </div>
+    </div>
+
+    <div class="preview-container">
+        <h3>Preview</h3>
+        <div id="preview"></div>
+    </div>
+
+    <footer>
+        Created by <a href="https://tuton-rcj.github.io/" target="_blank" rel="noopener noreferrer">Tuton</a>
+    </footer>
+
+    <script>
+        let currentMazeData = null;
+
+        function getKey(x, y, z) {
+            return `${x},${y},${z}`;
+        }
+
+        function generateMaze() {
+            const length = parseInt(document.getElementById('length').value);
+            const width = parseInt(document.getElementById('width').value);
+            const blueTargetCount = parseInt(document.getElementById('blueCount').value);
+            const extraPathProb = parseFloat(document.getElementById('extraProb').value);
+            const height = 1;
+
+            const gridLength = length * 2 + 1;
+            const gridWidth = width * 2 + 1;
+            const cells = {};
+
+            // 1. 初期化
+            const possibleStarts = [];
+            for (let y = 1; y < gridLength; y += 2) {
+                for (let x = 1; x < gridWidth; x += 2) {
+                    possibleStarts.push({ x, y, z: 0 });
+                }
+            }
+            const startPos = possibleStarts[Math.floor(Math.random() * possibleStarts.length)];
+
+            const wallPositions = [];
+            const tilePositions = [];
+
+            for (let z = 0; z < height; z++) {
+                for (let y = 0; y < gridLength; y++) {
+                    for (let x = 0; x < gridWidth; x++) {
+                        const key = getKey(x, y, z);
+                        let cell = { x, y, z };
+
+                        if (x % 2 === 1 && y % 2 === 1) {
+                            cell.isTile = true;
+                            cell.tile = {};
+                            if (x === startPos.x && y === startPos.y && z === startPos.z) {
+                                cell.tile.changeFloorTo = z;
+                            }
+                            tilePositions.push({ x, y, z });
+                        } else {
+                            // すべて一旦壁として初期化
+                            cell.isWall = true;
+                            cell.halfWall = 0;
+                            if (!(x % 2 === 0 && y % 2 === 0) && x > 0 && x < gridWidth - 1 && y > 0 && y < gridLength - 1) {
+                                wallPositions.push({ x, y, z });
+                            }
+                        }
+                        cells[key] = cell;
+                    }
+                }
+            }
+
+            // 2. Prim法
+            const visitedTiles = new Set();
+            visitedTiles.add(getKey(startPos.x, startPos.y, startPos.z));
+            const wallFrontier = [];
+
+            function addFrontier(tx, ty, tz) {
+                [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dx, dy]) => {
+                    const wx = tx + dx;
+                    const wy = ty + dy;
+                    if (wx > 0 && wx < gridWidth - 1 && wy > 0 && wy < gridLength - 1) {
+                        wallFrontier.push({ x: wx, y: wy, z: tz });
+                    }
+                });
+            }
+            addFrontier(startPos.x, startPos.y, startPos.z);
+
+            while (wallFrontier.length > 0) {
+                const randomIndex = Math.floor(Math.random() * wallFrontier.length);
+                const wall = wallFrontier.splice(randomIndex, 1)[0];
+
+                const neighbors = [];
+                [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dx, dy]) => {
+                    const nx = wall.x + dx;
+                    const ny = wall.y + dy;
+                    if (nx % 2 === 1 && ny % 2 === 1) neighbors.push({ x: nx, y: ny, z: wall.z });
+                });
+
+                const t1Key = getKey(neighbors[0].x, neighbors[0].y, neighbors[0].z);
+                const t2Key = getKey(neighbors[1].x, neighbors[1].y, neighbors[1].z);
+
+                if (visitedTiles.has(t1Key) !== visitedTiles.has(t2Key)) {
+                    cells[getKey(wall.x, wall.y, wall.z)].isWall = false;
+                    const newTile = visitedTiles.has(t1Key) ? neighbors[1] : neighbors[0];
+                    visitedTiles.add(getKey(newTile.x, newTile.y, newTile.z));
+                    addFrontier(newTile.x, newTile.y, newTile.z);
+                }
+            }
+
+            // 3. 追加の道
+            wallPositions.forEach(pos => {
+                const key = getKey(pos.x, pos.y, pos.z);
+                if (cells[key].isWall && Math.random() < extraPathProb) {
+                    cells[key].isWall = false;
+                }
+            });
+
+            // ★ 柱の最適化 (隣接する壁がない柱を消去)
+            for (let y = 0; y < gridLength; y += 2) {
+                for (let x = 0; x < gridWidth; x += 2) {
+                    // 外周は残す
+                    if (x === 0 || y === 0 || x === gridWidth - 1 || y === gridLength - 1) continue;
+
+                    const key = getKey(x, y, 0);
+                    const adjWallPositions = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+                    const hasNeighborWall = adjWallPositions.some(([dx, dy]) => {
+                        const neighbor = cells[getKey(x + dx, y + dy, 0)];
+                        return neighbor && neighbor.isWall;
+                    });
+
+                    // 隣接する壁が一つもなければ、その柱自体を壁から道に変更
+                    if (!hasNeighborWall) {
+                        cells[key].isWall = false;
+                    }
+                }
+            }
+
+            // 4. 青タイル配置
+            const otherTiles = tilePositions.filter(p => !(p.x === startPos.x && p.y === startPos.y));
+            for (let i = otherTiles.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [otherTiles[i], otherTiles[j]] = [otherTiles[j], otherTiles[i]];
+            }
+            const actualBlueCount = Math.min(blueTargetCount, otherTiles.length);
+            for (let i = 0; i < actualBlueCount; i++) {
+                cells[getKey(otherTiles[i].x, otherTiles[i].y, 0)].tile.blue = true;
+            }
+
+            currentMazeData = {
+                name: "Generated Optimized Maze",
+                length, width, height,
+                leagueType: "standard",
+                duration: 480,
+                finished: false,
+                startTile: { x: startPos.x, y: startPos.y, z: startPos.z },
+                cells: cells
+            };
+
+            renderPreview(currentMazeData);
+            document.getElementById('downloadBtn').disabled = false;
+        }
+
+        function renderPreview(maze) {
+            const preview = document.getElementById('preview');
+            preview.innerHTML = '';
+            const gridWidth = maze.width * 2 + 1;
+            const gridLength = maze.length * 2 + 1;
+
+            let cols = "";
+            for (let x = 0; x < gridWidth; x++) cols += (x % 2 === 0) ? "5px " : "30px ";
+            let rows = "";
+            for (let y = 0; y < gridLength; y++) rows += (y % 2 === 0) ? "5px " : "30px ";
+
+            preview.style.gridTemplateColumns = cols;
+            preview.style.gridTemplateRows = rows;
+
+            for (let y = 0; y < gridLength; y++) {
+                for (let x = 0; x < gridWidth; x++) {
+                    const cell = maze.cells[getKey(x, y, 0)];
+                    const div = document.createElement('div');
+                    div.className = 'cell';
+
+                    if (cell.isWall) {
+                        div.classList.add('wall');
+                    } else if (cell.isTile) {
+                        div.classList.add('tile');
+                        if (cell.tile.changeFloorTo !== undefined) {
+                            div.classList.add('start-tile');
+                            const tri = document.createElement('div');
+                            tri.className = 'start-triangle';
+                            div.appendChild(tri);
+                        } else if (cell.tile.blue) {
+                            div.classList.add('blue');
+                        }
+                    } else {
+                        div.classList.add('path');
+                    }
+                    preview.appendChild(div);
+                }
+            }
+        }
+
+        document.getElementById('generateBtn').addEventListener('click', generateMaze);
+        document.getElementById('downloadBtn').addEventListener('click', () => {
+            if (!currentMazeData) return;
+            const blob = new Blob([JSON.stringify(currentMazeData, null, 4)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `maze_${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        generateMaze();
+    </script>
+</body>
+
+</html>
